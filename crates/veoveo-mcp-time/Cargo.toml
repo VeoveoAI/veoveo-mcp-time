@@ -82,7 +82,6 @@ runtime = [
     "dep:jiff",
     "dep:rangemap",
     "dep:reqwest",
-    "dep:rustls",
     "dep:sha2",
     "dep:tar",
     "dep:tokio",
@@ -128,7 +127,6 @@ jiff = { workspace = true, optional = true }
 rangemap = { workspace = true, optional = true }
 reqwest = { workspace = true, features = ["json", "rustls-no-provider", "stream"], optional = true }
 rmcp = { workspace = true, features = ["server", "macros", "transport-streamable-http-server"], optional = true }
-rustls = { workspace = true, optional = true }
 schemars = { workspace = true, features = ["chrono04"], optional = true }
 secrecy = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }

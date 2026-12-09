@@ -185,7 +185,7 @@ struct Mesh {
 
 impl Mesh {
     async fn start() -> Self {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = veoveo_hub_sdk::tls::install();
         let db = TimeDb::new().await;
         let files = AuthorityFiles::new().await;
         // The replica's Task runtime on the mesh's deployment, whose calls act for a Task

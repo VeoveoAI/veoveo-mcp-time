@@ -36,7 +36,7 @@ use config::Args;
 use tasks::TimeTaskExtension;
 
 pub async fn run() -> Result<()> {
-    install_rustls_provider();
+    veoveo_hub_sdk::tls::install().context("installing the Veoveo TLS profile")?;
     let _ = dotenvy::dotenv();
     let args = Args::parse();
     let public_deployment = args.public_deployment()?;
@@ -251,8 +251,4 @@ async fn serve(
     }
     store.close().await;
     served
-}
-
-fn install_rustls_provider() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
 }

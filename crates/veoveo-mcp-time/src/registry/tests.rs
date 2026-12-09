@@ -101,8 +101,8 @@ impl AuthorityFiles {
         &self,
         store: &PlatformStore,
     ) -> Arc<crate::state::TimeApplication> {
-        // The acquisition client uses rustls with ring, as the server installs it.
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        // The acquisition client uses the SDK's TLS profile, as the server installs it.
+        let _ = veoveo_hub_sdk::tls::install();
         let catalog = TimeCatalog::new(store.pool().clone());
         let acquisitions = crate::acquisition::AcquisitionService::new(
             crate::acquisition::AcquisitionServiceConfig {
