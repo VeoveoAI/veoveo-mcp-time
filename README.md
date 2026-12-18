@@ -91,13 +91,15 @@ The `check` stage of the `Dockerfile` builds that database and fails when the me
 is stale. Tests need the PostgreSQL 19 server programs on `PATH`; each test clones its
 own database from a migrated template.
 
-## Gate
+## Checks
+
+Docker is a recommended option for running component checks.
 
 ```sh
 docker build --target check .
 ```
 
-The `Dockerfile` defines the `dev` environment, the `check` gate, the release `build` and the `runtime` image.
+The `Dockerfile` defines the `dev` environment, the `check` stage, the release `build` and the `runtime` image.
 
 ## Development environment
 
