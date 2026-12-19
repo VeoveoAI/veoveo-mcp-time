@@ -14,6 +14,8 @@ mod knowledge;
 mod lifecycle;
 mod notifications;
 #[cfg(feature = "mcp")]
+mod ontology;
+#[cfg(feature = "mcp")]
 mod permissions;
 #[cfg(feature = "mcp")]
 mod tool_input_tests;

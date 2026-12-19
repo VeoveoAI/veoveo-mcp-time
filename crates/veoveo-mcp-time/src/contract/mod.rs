@@ -11,6 +11,8 @@ mod calendar;
 mod clock_policy;
 mod ids;
 mod instant;
+mod ontology;
+pub use ontology::*;
 mod permissions;
 mod resolution;
 mod resource;

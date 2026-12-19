@@ -56,6 +56,22 @@ fn all_resource_families_preserve_the_published_wire_shape() {
             TimeResource::Event(EventId::parse("event-one").unwrap()),
             "time://events/event-one",
         ),
+        (
+            TimeResource::EventDescription(EventId::parse("event-one").unwrap()),
+            "time://events/event-one/description",
+        ),
+        (
+            TimeResource::AuthorityReleaseDescription(
+                AuthorityReleaseId::parse("time-release-one").unwrap(),
+            ),
+            "time://authorities/releases/time-release-one/description",
+        ),
+        (
+            TimeResource::BootstrapAuthorityDescription(
+                AuthorityReleaseId::parse("time-release-bootstrap-tzdb").unwrap(),
+            ),
+            "time://authorities/bootstrap/time-release-bootstrap-tzdb/description",
+        ),
     ];
     for (address, wire) in examples {
         assert_eq!(address.to_uri().unwrap().as_str(), wire);
@@ -138,6 +154,9 @@ fn subscriptions_share_resource_validation_and_exclude_cursor_pages() {
         "time://docs/agents",
         "time://zones/UTC",
         "time://authorities/releases/time-release-one",
+        "time://events/event-one/description",
+        "time://authorities/releases/time-release-one/description",
+        "time://authorities/bootstrap/time-release-bootstrap-tzdb/description",
     ] {
         assert!(!TimeResource::parse(wire).unwrap().is_subscribable());
     }
@@ -159,7 +178,14 @@ fn version_schema_enforces_the_json_integer_range() {
 
 #[test]
 fn route_patterns_validate_encoded_builder_output_without_claiming_domain_admission() {
-    let zone_route = &TimeResource::RESOURCE_ROUTES[10];
+    let zone_route = TimeResource::RESOURCE_ROUTES
+        .iter()
+        .find(|route| {
+            route
+                .discovery_template()
+                .is_ok_and(|template| template == "time://zones/{+zone_id}")
+        })
+        .expect("declared zone route");
     let schema =
         serde_json::json!({"type": "string", "pattern": zone_route.wire_pattern().unwrap()});
     let validator = jsonschema::validator_for(&schema).unwrap();
@@ -182,6 +208,74 @@ fn route_patterns_validate_encoded_builder_output_without_claiming_domain_admiss
     let alias = "time://zones/America%2FNew_York";
     assert!(validator.is_valid(&serde_json::json!(alias)));
     assert!(TimeResource::parse(alias).is_err());
+}
+
+#[test]
+fn the_three_description_templates_use_exact_native_addresses() {
+    use veoveo_hub_sdk::definition::TemplateRead;
+    use veoveo_mcp_time::{
+        ReadAuthorityReleaseDescription, ReadBootstrapAuthorityDescription, ReadEventDescription,
+    };
+    fn check<R: TemplateRead<Address = TimeResource>>(read: R, template: &str, wire: &str) {
+        assert_eq!(R::TEMPLATE, template);
+        let route = TimeResource::RESOURCE_ROUTES
+            .iter()
+            .find(|route| {
+                route
+                    .discovery_template()
+                    .is_ok_and(|declared| declared == template)
+            })
+            .expect("description route");
+        let validator = jsonschema::validator_for(
+            &serde_json::json!({"type":"string","pattern":route.wire_pattern().unwrap()}),
+        )
+        .unwrap();
+        assert_eq!(read.uri().unwrap().as_str(), wire);
+        let address = TimeResource::parse(wire).unwrap();
+        assert_eq!(
+            R::from_address(&address).unwrap().uri().unwrap().as_str(),
+            wire
+        );
+        assert!(validator.is_valid(&serde_json::json!(wire)));
+        for invalid in [
+            format!("{wire}/extra"),
+            format!("{wire}?x=1"),
+            format!("{wire}#x"),
+        ] {
+            assert!(TimeResource::parse(&invalid).is_err(), "{invalid}");
+        }
+    }
+    check(
+        ReadEventDescription {
+            id: EventId::parse("event-one").unwrap(),
+        },
+        "time://events/{event_id}/description",
+        "time://events/event-one/description",
+    );
+    check(
+        ReadAuthorityReleaseDescription {
+            id: AuthorityReleaseId::parse("time-release-one").unwrap(),
+        },
+        "time://authorities/releases/{release_id}/description",
+        "time://authorities/releases/time-release-one/description",
+    );
+    check(
+        ReadBootstrapAuthorityDescription {
+            id: AuthorityReleaseId::parse("time-release-bootstrap-tzdb").unwrap(),
+        },
+        "time://authorities/bootstrap/{release_id}/description",
+        "time://authorities/bootstrap/time-release-bootstrap-tzdb/description",
+    );
+    for invalid in [
+        "time://events/epoch-one/description",
+        "time://events/event-%6fne/description",
+        "time://authorities/releases/event-one/description",
+        "time://authorities/releases/time-release-%6fne/description",
+        "time://authorities/bootstrap/event-one/description",
+        "time://authorities/bootstrap/time-release-bootstrap-%74zdb/description",
+    ] {
+        assert!(TimeResource::parse(invalid).is_err(), "{invalid}");
+    }
 }
 
 #[test]

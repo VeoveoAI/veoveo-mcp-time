@@ -1,12 +1,17 @@
 //! Typed resource construction; caller scope is evaluated for every read.
 use super::{TimeMcp, default_clock_policy, internal, invalid_params, not_found};
-use crate::contract::*;
+use crate::{catalog::TimeAccessContext, contract::*};
 use rmcp::{ErrorData as McpError, RoleServer, service::RequestContext};
 use veoveo_hub_sdk::{
-    definition::ReadCollection,
+    definition::{List, ReadCollection},
     hosting::{ReadCache, ResourceBuilder, RoutePolicy, RoutesBuilder, hub_identity},
+    hub::HubCallSelection,
+    ontology::{
+        Direction, OntologyDescription, OntologyRelationships, RelatedNode, RelationshipPage,
+        ShapePath, ShapeProperty, Statement, ontology_shape,
+    },
 };
-use veoveo_types::{LiveKeyset, Page, Pager};
+use veoveo_types::{Collection as _, LiveKeyset, Page, Pager, ResourceAddress as _};
 
 type Context = RequestContext<RoleServer>;
 
@@ -60,6 +65,26 @@ pub(super) fn register(routes: RoutesBuilder<TimeMcp>) -> RoutesBuilder<TimeMcp>
                 .policy(policy())
                 .cache(ReadCache::Private),
         )
+        .ontology_shaped::<ReadEvent, ReadEventDescription, _, _>(
+            ontology_shape(
+                time_event_type(),
+                vec![ShapeProperty::new(
+                    ShapePath::direct(authority_reference_predicate()),
+                    authority_dataset_type(),
+                )],
+            )
+            .expect("TimeEvent shape"),
+            ResourceBuilder::new("Event description")
+                .reader(event_description)
+                .policy(policy())
+                .cache(ReadCache::NoStore),
+        )
+        .collection::<EventRelationships, _, _>(
+            "Read the event's original authority references",
+            policy(),
+            event_relationships,
+        )
+        .ontology_relationships::<EventRelationships>()
         .template::<ReadZone, _, _>(
             ResourceBuilder::new("IANA time zone")
                 .reader(zone)
@@ -72,11 +97,26 @@ pub(super) fn register(routes: RoutesBuilder<TimeMcp>) -> RoutesBuilder<TimeMcp>
                 .policy(policy())
                 .cache(ReadCache::Private),
         )
+        .ontology_shaped::<ReadAuthorityRelease, ReadAuthorityReleaseDescription, _, _>(
+            ontology_shape(authority_dataset_type(), vec![]).expect("Time authority Dataset shape"),
+            ResourceBuilder::new("Time authority release description")
+                .reader(authority_release_description)
+                .policy(policy())
+                .cache(ReadCache::NoStore),
+        )
         .template::<ReadBootstrapAuthority, _, _>(
             ResourceBuilder::new("Packaged authority")
                 .reader(bootstrap_authority)
                 .policy(policy())
                 .cache(ReadCache::Private),
+        )
+        .ontology_shaped::<ReadBootstrapAuthority, ReadBootstrapAuthorityDescription, _, _>(
+            ontology_shape(authority_dataset_type(), vec![])
+                .expect("Packaged authority Dataset shape"),
+            ResourceBuilder::new("Packaged authority description")
+                .reader(bootstrap_authority_description)
+                .policy(policy())
+                .cache(ReadCache::NoStore),
         )
         .collection_resource::<ReadCalendars, _, _>(
             Some(ReadCalendars),
@@ -174,13 +214,152 @@ async fn event(domain: TimeMcp, read: ReadEvent, context: Context) -> Result<Eve
         .scope(&hub_identity(&context)?)
         .await
         .map_err(internal)?;
+    event_for_scope(&domain, &scope, &read.id).await
+}
+
+async fn event_for_scope(
+    domain: &TimeMcp,
+    scope: &TimeAccessContext,
+    id: &EventId,
+) -> Result<Event, McpError> {
     domain
         .state
         .catalog
-        .event(&scope, &read.id)
+        .event(scope, id)
         .await
         .map_err(internal)?
         .ok_or_else(|| not_found("event"))
+}
+
+async fn original_release(
+    domain: &TimeMcp,
+    scope: &TimeAccessContext,
+    id: &AuthorityReleaseId,
+    kind: AuthorityDatasetKind,
+) -> Option<TimeAuthorityReference> {
+    let reference = match domain.state.authorities.bootstrap_reference(id) {
+        Some(reference) => Some(reference),
+        None => acquired_reference(domain, scope, id).await.ok(),
+    }?;
+    (reference.release_id() == id && reference.dataset_kind() == kind).then_some(reference)
+}
+
+// Both readers use precisely the same optional readable authority statements.
+async fn event_statements(
+    domain: &TimeMcp,
+    scope: &TimeAccessContext,
+    event: &Event,
+) -> Result<Vec<Statement>, McpError> {
+    let subject = RelatedNode {
+        id: TimeResource::Event(event.event_id.clone())
+            .to_uri()
+            .map_err(internal)?,
+        types: time_event_types(),
+        referenced_by: vec![],
+    };
+    let mut statements = Vec::new();
+    for (id, kind) in [
+        (
+            event.due.authority.tzdb_release_id(),
+            AuthorityDatasetKind::Tzdb,
+        ),
+        (
+            event.due.authority.leap_seconds_release_id(),
+            AuthorityDatasetKind::LeapSeconds,
+        ),
+    ] {
+        if let Some(reference) = original_release(domain, scope, id, kind).await {
+            statements.push(Statement {
+                subject: subject.clone(),
+                predicate: authority_reference_predicate(),
+                object: RelatedNode {
+                    id: reference.release_uri().to_uri().map_err(internal)?,
+                    types: vec![authority_dataset_type()],
+                    referenced_by: vec![],
+                },
+                citations: vec![],
+            });
+        }
+    }
+    statements.sort_by_key(OntologyRelationships::key);
+    Ok(statements)
+}
+
+async fn event_description(
+    domain: TimeMcp,
+    read: ReadEventDescription,
+    context: Context,
+) -> Result<OntologyDescription, McpError> {
+    let scope = domain
+        .state
+        .scope(&hub_identity(&context)?)
+        .await
+        .map_err(internal)?;
+    let event = event_for_scope(&domain, &scope, &read.id).await?;
+    let statements = event_statements(&domain, &scope, &event).await?;
+    let mut direct = std::collections::BTreeMap::new();
+    if !statements.is_empty() {
+        direct.insert(
+            authority_reference_predicate(),
+            statements
+                .into_iter()
+                .map(|statement| statement.object)
+                .collect(),
+        );
+    }
+    Ok(OntologyDescription {
+        id: TimeResource::Event(event.event_id)
+            .to_uri()
+            .map_err(internal)?,
+        types: time_event_types(),
+        direct,
+        reverse: Default::default(),
+    })
+}
+
+async fn event_relationships(
+    domain: TimeMcp,
+    read: List<EventRelationships>,
+    context: Context,
+) -> Result<RelationshipPage, McpError> {
+    let identity = hub_identity(&context)?;
+    let scope = domain.state.scope(&identity).await.map_err(internal)?;
+    let selection = read.selection();
+    let filters = selection.filters();
+    let TimeResource::Event(id) =
+        TimeResource::parse(filters.subject.as_str()).map_err(invalid_params)?
+    else {
+        return Err(invalid_params("expected an event subject"));
+    };
+    let event = event_for_scope(&domain, &scope, &id).await?;
+    let link = context
+        .extensions
+        .get::<HubCallSelection>()
+        .map(|selection| selection.link.as_str())
+        .unwrap_or("direct");
+    let cursor_scope = format!(
+        "{}/{}/{}/{link}",
+        scope.identity.tenant_id, scope.identity.principal_id, identity.deployment
+    );
+    let pager = Pager::<OntologyRelationships>::new(
+        cursor_scope,
+        filters.clone(),
+        selection.limit(),
+        LiveKeyset,
+        selection.cursor(),
+    )
+    .map_err(invalid_params)?;
+    let statements = if filters.direction == Direction::Incoming
+        || filters
+            .predicate
+            .as_ref()
+            .is_some_and(|predicate| predicate != &authority_reference_predicate())
+    {
+        vec![]
+    } else {
+        event_statements(&domain, &scope, &event).await?
+    };
+    pager.select(statements).map_err(invalid_params)
 }
 
 async fn calendars(
@@ -288,20 +467,56 @@ async fn authority_release(
         .scope(&hub_identity(&context)?)
         .await
         .map_err(internal)?;
+    acquired_reference(&domain, &scope, &read.id).await
+}
+
+async fn acquired_reference(
+    domain: &TimeMcp,
+    scope: &TimeAccessContext,
+    id: &AuthorityReleaseId,
+) -> Result<TimeAuthorityReference, McpError> {
     let release = domain
         .state
         .catalog
-        .release(&scope, &read.id)
+        .release(scope, id)
         .await
         .map_err(internal)?
         .ok_or_else(|| not_found("authority release"))?;
     domain
         .state
         .catalog
-        .authority_reference(&scope, &release)
+        .authority_reference(scope, &release)
         .await
         .map_err(internal)
 }
+
+fn dataset_description(reference: TimeAuthorityReference) -> Result<OntologyDescription, McpError> {
+    Ok(OntologyDescription {
+        id: reference.release_uri().to_uri().map_err(internal)?,
+        types: vec![authority_dataset_type()],
+        direct: Default::default(),
+        reverse: Default::default(),
+    })
+}
+async fn authority_release_description(
+    domain: TimeMcp,
+    read: ReadAuthorityReleaseDescription,
+    context: Context,
+) -> Result<OntologyDescription, McpError> {
+    dataset_description(
+        authority_release(domain, ReadAuthorityRelease { id: read.id }, context).await?,
+    )
+}
+async fn bootstrap_authority_description(
+    domain: TimeMcp,
+    read: ReadBootstrapAuthorityDescription,
+    context: Context,
+) -> Result<OntologyDescription, McpError> {
+    dataset_description(
+        bootstrap_authority(domain, ReadBootstrapAuthority { id: read.id }, context).await?,
+    )
+}
+
 async fn bootstrap_authority(
     domain: TimeMcp,
     read: ReadBootstrapAuthority,

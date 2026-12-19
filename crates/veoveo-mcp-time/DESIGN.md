@@ -717,6 +717,7 @@ time://calendars/{calendar_id}/versions/{version}
 time://epochs/{epoch_id}
 time://epochs/{epoch_id}/versions/{version}
 time://events/{event_id}
+time://events/{event_id}/description
 ```
 
 Completions enumerate the packaged IANA zones and visible calendar, version,
@@ -926,6 +927,48 @@ allows; an event holds only its name.
   by key and version.
 - **Skill.** `resolve-a-time`'s events guidance says how to call `time__search_knowledge`
   and read a hit.
+
+### Event meaning
+
+Pair the event template with its `application/ld+json` description through
+the [SDK ontology contract](https://github.com/VeoveoAI/veoveo-hub-sdk/blob/main/crates/veoveo-hub-sdk/DESIGN.md#ontology).
+An event record is a `http://www.w3.org/ns/prov#Entity` and a
+`https://veoveo.ai/vocab/TimeEvent`. The latter identifies a scheduled
+trigger, including a trigger that is now due or cancelled. Use the same
+types for search and apply a type restriction before ranking. The event's
+native URI is the subject. Its current state and TAI coordinates remain on
+the native record. Reopen that record under the ordinary tenant and owner
+predicate for every description read.
+
+The event's due instant binds two releases. Link to each readable original
+release with [dcterms:references](https://www.dublincore.org/specifications/dublin-core/dcmi-terms/#references).
+Resolve each stored ID against the tenant's acquired or packaged authorities
+and use its actual native URI. The target is a [Dataset](https://schema.org/Dataset).
+Never substitute the currently active release, guess a bootstrap address or
+expose an unreadable target. The event remains available if a release is no
+longer readable. A reader can follow the authorized links to check the
+version and source digest used to interpret the instant.
+
+Declare this pattern once in the SDK SHACL shape. Its target class is
+`TimeEvent` and its optional outgoing `dcterms:references` path has class
+`https://schema.org/Dataset`. Share the full term IRIs with the reader.
+The native `time://events/{event_id}/description` has no store freshness.
+The original acquired and packaged authorities each have a separate no-store
+Dataset description under `time://authorities/releases/{release_id}/description`
+and `time://authorities/bootstrap/{release_id}/description`. Each repeats
+its own ordinary authority read. It asserts only the Dataset class, without
+additional neighbors or a grant inferred from an event.
+
+Register `event_relationships` through the SDK relationship role with the
+existing Time read policy and caller-bound keyset paging. It accepts an event
+subject and returns the same directed statements as the event description.
+Outgoing and both directions expose its currently readable original release
+references. Incoming alone is an empty page. A different predicate yields
+an empty page. Reopen the exact event under the owner predicate before
+returning any page. Resolve each release independently under the native
+authority reader, and omit an unavailable target without identifying why.
+The reader only traverses event subjects and does not enumerate other
+people's events from a release.
 
 ## Events
 

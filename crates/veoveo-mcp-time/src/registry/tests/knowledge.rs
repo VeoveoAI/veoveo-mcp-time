@@ -180,6 +180,7 @@ struct Mesh {
     state: Arc<crate::state::TimeApplication>,
     db: TimeDb,
     _files: AuthorityFiles,
+    embedding: Synthetic,
     _worker: tokio_util::sync::DropGuard,
 }
 
@@ -221,6 +222,7 @@ impl Mesh {
                 .build(),
         );
         let synthetic = Synthetic::default();
+        let embedding = synthetic.clone();
         mesh.register_server(
             veoveo_types::ServerSlug::parse("embedding").unwrap(),
             Synthetic::routes().authorization(),
@@ -255,6 +257,7 @@ impl Mesh {
             state,
             db,
             _files: files,
+            embedding,
             _worker: stop.drop_guard(),
         }
     }
@@ -325,7 +328,16 @@ impl Mesh {
             .as_array()
             .unwrap_or_else(|| panic!("{answer}"))
             .iter()
-            .map(|hit| hit["uri"].as_str().unwrap().to_owned())
+            .map(|hit| {
+                assert_eq!(
+                    hit["types"],
+                    json!([
+                        "http://www.w3.org/ns/prov#Entity",
+                        "https://veoveo.ai/vocab/TimeEvent"
+                    ])
+                );
+                hit["uri"].as_str().unwrap().to_owned()
+            })
             .collect()
     }
 }
@@ -435,6 +447,13 @@ async fn a_search_finds_only_the_callers_own_events() {
         assert!(mesh.search(text("lantern")).await.is_empty());
         let (own, _) = mesh.create("lantern rehearsal").await;
         assert_eq!(mesh.search(text("lantern")).await, [uri(&own)]);
+        let typed=mesh.call("search_knowledge",json!({"parts":text("lantern"),"types":["https://veoveo.ai/vocab/TimeEvent"]})).await;
+        let hits=typed["result"]["structuredContent"]["hits"].as_array().unwrap();
+        assert_eq!(hits.len(),1);assert_eq!(hits[0]["uri"],uri(&own));
+        let disjoint=mesh.call("search_knowledge",json!({"parts":text("fixture disjoint Time vocabulary"),"types":["https://schema.org/Dataset"]})).await;
+        assert_eq!(disjoint["result"]["structuredContent"]["hits"],json!([]));
+        assert!(!mesh.embedding.texts.lock().unwrap().iter().any(|text|text.contains("fixture disjoint Time vocabulary")));
+
     })
     .await
     .expect("the test finished within 90 seconds");

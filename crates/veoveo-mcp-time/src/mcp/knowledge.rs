@@ -9,14 +9,14 @@ use veoveo_hub_sdk::{
     client::HubClient,
     hosting::{ToolError, hub_identity},
     knowledge::{
-        ContentPart, ContentParts, KnowledgeCollection, KnowledgeHit, KnowledgeValueError,
-        PgKnowledge, PgKnowledgeSource, PgKnowledgeTable, Snippet,
+        ContentPart, ContentParts, KnowledgeCollection, KnowledgeHit, KnowledgeTypes,
+        KnowledgeValueError, PgKnowledge, PgKnowledgeSource, PgKnowledgeTable, Snippet,
     },
 };
 use veoveo_mcp_embedding::client::EmbeddingClient;
 use veoveo_types::ResourceUri;
 
-use crate::contract::{EventId, EventState};
+use crate::contract::{EventId, EventState, time_event_types};
 
 use super::{TimeMcp, internal};
 
@@ -42,12 +42,20 @@ pub(crate) enum ContentError {
     Value(#[from] KnowledgeValueError),
 }
 
+fn event_types() -> KnowledgeTypes {
+    KnowledgeTypes::new(time_event_types()).expect("Time event types")
+}
+
 impl PgKnowledgeSource<TimeMcp> for Events {
     type Key = String;
     type Error = ContentError;
 
     fn collection(&self) -> KnowledgeCollection {
         collection()
+    }
+
+    fn types(&self) -> KnowledgeTypes {
+        event_types()
     }
 
     fn table(&self) -> PgKnowledgeTable {
@@ -100,6 +108,7 @@ impl PgKnowledgeSource<TimeMcp> for Events {
                 uri: ResourceUri::new(crate::TimeResource::Event(event.event_id).to_string())
                     .map_err(internal)?,
                 collection: collection(),
+                types: event_types(),
                 title: event.name,
                 snippet: Snippet::new(snippet),
                 modified_at: None,

@@ -69,12 +69,20 @@ pub enum TimeResource {
         #[resource(variable = "release_id", error = |_| TimeResourceError::InvalidId)]
         AuthorityReleaseId,
     ),
+    #[resource(template = "time://authorities/releases/{release_id}/description")]
+    AuthorityReleaseDescription(
+        #[resource(variable="release_id",error=|_|TimeResourceError::InvalidId)] AuthorityReleaseId,
+    ),
     #[resource(template = "time://authorities/releases")]
     AuthorityReleases,
     #[resource(template = "time://authorities/bootstrap/{release_id}")]
     BootstrapAuthority(
         #[resource(variable = "release_id", error = |_| TimeResourceError::InvalidId)]
         AuthorityReleaseId,
+    ),
+    #[resource(template = "time://authorities/bootstrap/{release_id}/description")]
+    BootstrapAuthorityDescription(
+        #[resource(variable="release_id",error=|_|TimeResourceError::InvalidId)] AuthorityReleaseId,
     ),
     #[resource(template = "time://authorities/bootstrap")]
     BootstrapAuthorities,
@@ -104,6 +112,10 @@ pub enum TimeResource {
     Events,
     #[resource(template = "time://events/{event_id}")]
     Event(#[resource(variable = "event_id", error = |_| TimeResourceError::InvalidId)] EventId),
+    #[resource(template = "time://events/{event_id}/description")]
+    EventDescription(
+        #[resource(variable="event_id",error=|_|TimeResourceError::InvalidId)] EventId,
+    ),
 }
 
 impl TimeResource {

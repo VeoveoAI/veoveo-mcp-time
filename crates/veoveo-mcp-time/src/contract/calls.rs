@@ -240,6 +240,14 @@ pub struct ReadEvent {
 }
 
 #[derive(Clone, Debug)]
+#[veoveo_hub_sdk::resource_read(provider=TimeProvider,address_type=TimeResource,content=veoveo_hub_sdk::ontology::OntologyDescription,
+    template="time://events/{event_id}/description",address=TimeResource::EventDescription(self.id.clone()),
+    parse=|address| match address {TimeResource::EventDescription(id)=>Some(Self{id:id.clone()}),_=>None})]
+pub struct ReadEventDescription {
+    pub id: EventId,
+}
+
+#[derive(Clone, Debug)]
 #[veoveo_hub_sdk::resource_read(provider = TimeProvider, address_type = TimeResource, content = TimeAuthorityReference,
     template = "time://authorities/releases/{release_id}", address = TimeResource::AuthorityRelease(self.id.clone()),
     parse = |address| match address { TimeResource::AuthorityRelease(id) => Some(Self {id:id.clone()}), _=>None })]
@@ -254,6 +262,25 @@ pub struct ReadAuthorityRelease {
 pub struct ReadBootstrapAuthority {
     pub id: AuthorityReleaseId,
 }
+
+#[derive(Clone, Debug)]
+#[veoveo_hub_sdk::resource_read(provider=TimeProvider,address_type=TimeResource,content=veoveo_hub_sdk::ontology::OntologyDescription,
+    template="time://authorities/releases/{release_id}/description",address=TimeResource::AuthorityReleaseDescription(self.id.clone()),
+    parse=|address| match address {TimeResource::AuthorityReleaseDescription(id)=>Some(Self{id:id.clone()}),_=>None})]
+pub struct ReadAuthorityReleaseDescription {
+    pub id: AuthorityReleaseId,
+}
+
+#[derive(Clone, Debug)]
+#[veoveo_hub_sdk::resource_read(provider=TimeProvider,address_type=TimeResource,content=veoveo_hub_sdk::ontology::OntologyDescription,
+    template="time://authorities/bootstrap/{release_id}/description",address=TimeResource::BootstrapAuthorityDescription(self.id.clone()),
+    parse=|address| match address {TimeResource::BootstrapAuthorityDescription(id)=>Some(Self{id:id.clone()}),_=>None})]
+pub struct ReadBootstrapAuthorityDescription {
+    pub id: AuthorityReleaseId,
+}
+
+#[veoveo_hub_sdk::collection_tool(provider=TimeProvider,collection=veoveo_hub_sdk::ontology::OntologyRelationships,name="event_relationships")]
+pub struct EventRelationships;
 
 #[derive(
     Debug,
